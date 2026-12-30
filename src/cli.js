@@ -7,14 +7,14 @@ import { readRecording } from './file.js';
 import { attach } from './inspect.js';
 
 const preload = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), 'preload.js')).href;
-const childEnv = (cfg) => ({ ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${preload}`.trim(), KARAKUTU: JSON.stringify({ ...cfg, nodeOptions: process.env.NODE_OPTIONS ?? '' }) });
+const childEnv = (cfg) => ({ ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${preload}`.trim(), REQTAPE: JSON.stringify({ ...cfg, nodeOptions: process.env.NODE_OPTIONS ?? '' }) });
 
 export class Usage extends Error {}
 
 export async function record(out, cmd) {
-  if (path.basename(cmd[0] ?? '') !== 'node') throw new Usage('komut "node <giriş dosyası>" ile başlamalı');
+  if (path.basename(cmd[0] ?? '') !== 'node') throw new Usage('the command must start with "node <entry file>"');
   const at = cmd.findIndex((a, i) => i > 0 && !a.startsWith('-'));
-  if (at < 0) throw new Usage('giriş dosyası yok');
+  if (at < 0) throw new Usage('no entry file');
   const cwd = fs.realpathSync(process.cwd());
   const header = { t: 'header', version: 1, node: process.version, cwd, nodeArgs: cmd.slice(1, at), entry: path.relative(cwd, path.resolve(cmd[at])), args: cmd.slice(at + 1), tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
   const child = spawn(process.execPath, cmd.slice(1), { cwd, stdio: 'inherit', env: childEnv({ mode: 'record', file: path.resolve(out), header }) });
@@ -29,11 +29,11 @@ export async function replay(file, { code, verbose, at, expr, request, stuckMs =
   const base = { exit: 2, truncated: rec.truncated, unfinished: open, hasSecrets: rec.hasSecrets, differences: [], compared: 0 };
   const bad = rec.events.filter((e) => e.t === 'unsupported');
   if (bad.length) return { ...base, status: 'unsupported', unsupported: bad.map((e) => ({ name: e.name, request: e.r })) };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karakutu-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reqtape-'));
   const result = path.join(dir, 'result.json');
   try {
     const cwd = code ? path.resolve(code) : h.cwd;
-    if (!fs.existsSync(path.resolve(cwd, h.entry))) throw new Usage(`giriş dosyası bulunamadı: ${path.resolve(cwd, h.entry)}`);
+    if (!fs.existsSync(path.resolve(cwd, h.entry))) throw new Usage(`entry file not found: ${path.resolve(cwd, h.entry)}`);
     const cfg = { mode: 'replay', file: path.resolve(file), result, stuckLimit: Math.ceil(stuckMs / 5), startLimit: Math.ceil(startMs / 5) };
     const child = spawn(process.execPath, [...(at ? ['--inspect-brk=127.0.0.1:0'] : []), ...h.nodeArgs, h.entry, ...h.args], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...childEnv(cfg), TZ: h.tz } });
     let err = '';
@@ -43,7 +43,7 @@ export async function replay(file, { code, verbose, at, expr, request, stuckMs =
     let hits;
     if (at) { try { hits = await attach(child, gone, { at, expr, request, cwd, secrets: rec.secrets }); } catch (e) { child.kill('SIGKILL'); throw e; } }
     const { c, s } = await gone;
-    if (!fs.existsSync(result)) throw new Error(`uygulama sonuç vermeden kapandı (kod ${c ?? s})\n${rec.secrets.hide(err)}`);
+    if (!fs.existsSync(result)) throw new Error(`the app exited without a result (code ${c ?? s})\n${rec.secrets.hide(err)}`);
     const r = JSON.parse(fs.readFileSync(result, 'utf8'));
     return { ...base, hits, ...judge(rec, r) };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -67,7 +67,7 @@ function judge(rec, r) {
   const same = r.status === 'finished' ? !crash && compared === wanted.length
     : r.status === 'crashed' ? crash && rec.secrets.hide(crash.message) === r.message
       : exit && !crash && exit.code === r.code && compared === wanted.length;
-  if (!same) return { ...out, exit: 2, status: 'diverged', divergence: { reason: r.status === 'crashed' ? 'uygulama çöktü' : 'süreç kayıttakinden farklı bitti', expected: crash?.message ?? exit?.code, actual: r.message ?? r.code } };
+  if (!same) return { ...out, exit: 2, status: 'diverged', divergence: { reason: r.status === 'crashed' ? 'the app crashed' : 'the process ended differently than recorded', expected: crash?.message ?? exit?.code, actual: r.message ?? r.code } };
   return { ...out, exit: differences.length ? 1 : 0 };
 }
 const sorted = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
@@ -81,11 +81,11 @@ export function timeline(file, request) {
     if (e.t === 'body' && e.b !== '') x.text = str(e.b);
     if (e.t === 'res') x.text = `${e.status} ${str(e.b)}`;
     if (e.t === 'call') x.text = `${e.k}#${e.id} ${e.d.text ?? e.d.url ?? ''} ${e.d.values ? JSON.stringify(e.d.values) : ''}`.trim();
-    if (e.t === 'done') { const c = calls.get(e.id); x.text = `${e.k}#${e.id} ${e.o.e ? `HATA ${e.o.e.message}` : c.k === 'pg' ? JSON.stringify(e.o.v.rows ?? e.o.v) : c.k === 'fetch' ? `${e.o.status} ${str(e.o.b)}` : 'tamam'}`; }
+    if (e.t === 'done') { const c = calls.get(e.id); x.text = `${e.k}#${e.id} ${e.o.e ? `ERROR ${e.o.e.message}` : c.k === 'pg' ? JSON.stringify(e.o.v.rows ?? e.o.v) : c.k === 'fetch' ? `${e.o.status} ${str(e.o.b)}` : 'ok'}`; }
     if (e.t === 'timer') x.text = `${e.ms} ms`;
     if (e.t === 'unsupported') x.text = e.name;
     if (e.t === 'crash') x.text = e.message;
     return x;
   });
 }
-const str = (b) => (typeof b === 'string' ? b : `<${Buffer.from(b.v, 'base64').length} bayt>`);
+const str = (b) => (typeof b === 'string' ? b : `<${Buffer.from(b.v, 'base64').length} bytes>`);

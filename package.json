@@ -1,1 +1,1 @@
-{"name":"karakutu","version":"0.1.0","private":true,"type":"module","bin":{"karakutu":"bin/karakutu.js"},"engines":{"node":">=22.15"},"scripts":{"test":"node --test test/*.test.js"},"devDependencies":{"pg":"^8.23.1"}}
+{"name":"reqtape","version":"0.1.0","private":true,"type":"module","bin":{"reqtape":"bin/reqtape.js"},"engines":{"node":">=22.15"},"scripts":{"test":"node --test test/*.test.js"},"devDependencies":{"pg":"^8.23.1"}}

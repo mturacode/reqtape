@@ -19,7 +19,7 @@ const SNAP = `function () {
     let n = 0;
     for (const [k, p] of Object.entries(Object.getOwnPropertyDescriptors(v))) {
       if (!p.enumerable) continue;
-      if (++n > 50) { if (!Array.isArray(out)) out['...'] = 'kesildi'; break; }
+      if (++n > 50) { if (!Array.isArray(out)) out['...'] = 'cut'; break; }
       out[k] = 'value' in p ? go(p.value, d - 1) : '<getter>';
     }
     seen.delete(v);
@@ -30,14 +30,14 @@ const SNAP = `function () {
 
 export async function attach(child, gone, { at, expr, request, cwd, secrets }) {
   const m = /^(.*):(\d+)$/.exec(at);
-  if (!m) throw new Error('--at dosya.js:SATIR biçiminde olmalı');
+  if (!m) throw new Error('--at must look like file.js:LINE');
   const url = await new Promise((ok, no) => {
     let buf = '';
     child.stderr.on('data', (d) => { buf += d; const x = /Debugger listening on (ws:\/\/\S+)/.exec(buf); if (x) ok(x[1]); });
-    gone.then(() => no(new Error('hata ayıklayıcı açılmadan süreç kapandı')));
+    gone.then(() => no(new Error('the process ended before the debugger opened')));
   });
   const ws = new WebSocket(url);
-  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('hata ayıklayıcıya bağlanılamadı')); });
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('could not connect to the debugger')); });
   let id = 0; const pending = new Map(); const hits = []; let first = true, resolved = 0;
   const send = (method, params = {}) => new Promise((ok, no) => { pending.set(++id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
   const drop = () => { for (const p of pending.values()) p.no(new Error('closed')); pending.clear(); };
@@ -47,7 +47,7 @@ export async function attach(child, gone, { at, expr, request, cwd, secrets }) {
     const f = p.callFrames[0];
     if (!first || p.hitBreakpoints?.length) {
       const on = (e, extra) => send('Debugger.evaluateOnCallFrame', { callFrameId: f.callFrameId, expression: e, ...extra });
-      const rid = (await on('globalThis[Symbol.for("karakutu")].request()', { returnByValue: true })).result.value;
+      const rid = (await on('globalThis[Symbol.for("reqtape")].request()', { returnByValue: true })).result.value;
       if (request === undefined || request === rid) {
         const locals = {};
         for (const s of f.scopeChain.filter((x) => ['local', 'block', 'catch'].includes(x.type)).reverse()) {
@@ -81,6 +81,6 @@ export async function attach(child, gone, { at, expr, request, cwd, secrets }) {
   resolved += bp.locations.length;
   await send('Runtime.runIfWaitingForDebugger');
   await gone; ws.close();
-  if (!resolved) throw new Error(`kesme noktası yerleşmedi: ${at} (dosya yüklenmedi veya satır yok)`);
+  if (!resolved) throw new Error(`breakpoint was not set: ${at} (file not loaded or no such line)`);
   return hits;
 }

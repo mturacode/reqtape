@@ -20,7 +20,7 @@ export function hookPg(engine) {
       };
       const packResult = (r) => {
         const one = (x) => ({ command: x.command, rowCount: x.rowCount, oid: x.oid, rowAsArray: x.rowAsArray, rows: x.rows, fields: x.fields?.map((f) => ({ ...f })) });
-        return encode(Array.isArray(r) ? r.map(one) : one(r), (name) => engine.unsupported(`pg değer tipi: ${name}`));
+        return encode(Array.isArray(r) ? r.map(one) : one(r), (name) => engine.unsupported(`pg value type: ${name}`));
       };
 
       function through(self, kind, data, run, cb) {
@@ -78,11 +78,11 @@ export function hookPg(engine) {
       Pool.prototype.connect = function (cb) { return connect.call(this, typeof cb === 'function' ? AsyncLocalStorage.bind(cb) : cb); };
     },
   };
-  globalThis[Symbol.for('karakutu.pg')] = g;
+  globalThis[Symbol.for('reqtape.pg')] = g;
 }
 
 export const pgSource = (path) => {
-  if (/[\\/]pg[\\/]lib[\\/]client\.js$/.test(path)) return '\n;globalThis[Symbol.for("karakutu.pg")]?.client(module.exports, __filename);\n';
-  if (/[\\/]pg-pool[\\/]index\.js$/.test(path)) return '\n;globalThis[Symbol.for("karakutu.pg")]?.pool(module.exports);\n';
+  if (/[\\/]pg[\\/]lib[\\/]client\.js$/.test(path)) return '\n;globalThis[Symbol.for("reqtape.pg")]?.client(module.exports, __filename);\n';
+  if (/[\\/]pg-pool[\\/]index\.js$/.test(path)) return '\n;globalThis[Symbol.for("reqtape.pg")]?.pool(module.exports);\n';
   return null;
 };

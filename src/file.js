@@ -8,12 +8,12 @@ export function readRecording(path) {
   lines.forEach((line, i) => {
     if (!line) return;
     try { events.push(JSON.parse(line)); } catch (e) {
-      if (i < lines.length - 1) throw new Error(`${path}:${i + 1} bozuk satır: ${e.message}`);
+      if (i < lines.length - 1) throw new Error(`${path}:${i + 1} broken line: ${e.message}`);
       truncated = true; // the process was killed while writing
     }
   });
   const header = events.shift();
-  if (header?.t !== 'header' || header.version !== 1) throw new Error(`${path}: karakutu kaydı değil`);
+  if (header?.t !== 'header' || header.version !== 1) throw new Error(`${path}: not a reqtape recording`);
   const side = `${path}.secrets`;
   const hasSecrets = fs.existsSync(side);
   const values = hasSecrets ? fs.readFileSync(side, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return ''; } }) : [];

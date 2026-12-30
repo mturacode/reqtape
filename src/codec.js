@@ -29,7 +29,7 @@ export function decode(v) {
     case 'date': return new Date(v.v === 'NaN' ? NaN : v.v);
     case 'buf': return Buffer.from(v.v, 'base64');
     case 'obj': return mapObj(v.v);
-    default: throw new Error(`karakutu: unknown tag ${v.$}`);
+    default: throw new Error(`reqtape: unknown tag ${v.$}`);
   }
 }
 function mapObj(o) {

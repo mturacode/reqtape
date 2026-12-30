@@ -7,14 +7,14 @@ import { hookServer } from './http.js';
 import { hookPg, pgSource } from './pg.js';
 import { hookAmbient } from './ambient.js';
 
-if (isMainThread && process.env.KARAKUTU) {
-  const cfg = JSON.parse(process.env.KARAKUTU);
+if (isMainThread && process.env.REQTAPE) {
+  const cfg = JSON.parse(process.env.REQTAPE);
   // Children of the app must not write into this recording.
-  delete process.env.KARAKUTU;
+  delete process.env.REQTAPE;
   if (cfg.nodeOptions) process.env.NODE_OPTIONS = cfg.nodeOptions; else delete process.env.NODE_OPTIONS;
 
   const engine = cfg.mode === 'record' ? new Recorder(cfg.file, cfg.header) : new Replayer(cfg.file, cfg.result, cfg);
-  globalThis[Symbol.for('karakutu')] = { request: () => ctx().id };
+  globalThis[Symbol.for('reqtape')] = { request: () => ctx().id };
 
   module.registerHooks({
     load(url, context, nextLoad) {

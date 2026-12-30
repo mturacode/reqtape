@@ -41,8 +41,8 @@ export function hookServer(engine) {
       const emit = S.prototype.emit;
       S.prototype.emit = function (name, req, res) {
         if (name === 'upgrade') engine.unsupported('http.upgrade');
-        if (name !== 'request' || res.__karakutu) return emit.apply(this, arguments);
-        res.__karakutu = true;
+        if (name !== 'request' || res.__reqtape) return emit.apply(this, arguments);
+        res.__reqtape = true;
         const id = ++requests;
         // Learn the secrets first: raw headers are a flat list, so their names cannot mark the values.
         engine.secrets.collect({ headers: req.headers });

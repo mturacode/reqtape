@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 
-const here = import.meta.dirname, bin = path.join(here, '../bin/karakutu.js');
+const here = import.meta.dirname, bin = path.join(here, '../bin/reqtape.js');
 const pgbin = process.env.PG_BIN ?? ['/opt/homebrew/opt/postgresql@17/bin', '/opt/homebrew/opt/postgresql@15/bin'].find((d) => fs.existsSync(d)) ?? '';
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-test-')), data = path.join(dir, 'db'), rec = path.join(dir, 'run.jsonl');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kk-test-')), data = path.join(dir, 'db'), rec = path.join(dir, 'run.jsonl'), busy = path.join(dir, 'busy.jsonl'), old = path.join(dir, 'old.jsonl');
 const app = path.join(here, 'app');
 const TOKEN = 'Bearer very-private-token-42';
 const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
@@ -45,16 +45,25 @@ before(async () => {
   rates = http.createServer((q, s) => { s.setHeader('content-type', 'application/json'); s.end('{"usd":2}'); });
   await new Promise((ok) => rates.listen(0, '127.0.0.1', ok));
   process.env.RATES_URL = `http://127.0.0.1:${rates.address().port}/`;
-  const appPort = await freePort();
-  appProc = spawn(process.execPath, [bin, 'record', '--out', rec, '--', 'node', 'server.js'], { cwd: app, env: { ...process.env, DB, RATES: process.env.RATES_URL, PORT: String(appPort) }, stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((ok, no) => { appProc.stdout.once('data', ok); appProc.once('exit', () => no(new Error('app exited'))); });
-  const call = async (p, body) => (await fetch(`http://127.0.0.1:${appPort}${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: TOKEN }, body: body && JSON.stringify(body) })).json();
-  live = await Promise.all([call('/withdraw', { amount: 30 }), call('/withdraw', { amount: 50 })]);
-  live.push(await call('/invoice'));
-  balance = (await db.query('select balance from account')).rows[0].balance;
+  const session = async (out, drive) => {
+    const appPort = await freePort();
+    appProc = spawn(process.execPath, [bin, 'record', '--out', out, '--', 'node', 'server.js'], { cwd: app, env: { ...process.env, DB, RATES: process.env.RATES_URL, PORT: String(appPort) }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise((ok, no) => { appProc.stdout.once('data', ok); appProc.once('exit', () => no(new Error('app exited'))); });
+    await drive(async (p, body) => (await fetch(`http://127.0.0.1:${appPort}${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: TOKEN }, body: body && JSON.stringify(body) })).json());
+    const gone = new Promise((ok) => appProc.once('exit', ok));
+    appProc.kill('SIGINT'); await gone; appProc = null;
+  };
+  await session(rec, async (call) => {
+    live = await Promise.all([call('/withdraw', { amount: 30 }), call('/withdraw', { amount: 50 })]);
+    live.push(await call('/invoice'));
+    balance = (await db.query('select balance from account')).rows[0].balance;
+  });
+  await session(busy, async (call) => {
+    let n = 0;
+    await Promise.all(Array.from({ length: 25 }, async () => { while (n < 300) { const i = n++; await (i % 3 ? call('/withdraw', { amount: i }) : call('/invoice')); } }));
+  });
+  await session(old, (call) => call('/old-client'));
   await db.end();
-  const gone = new Promise((ok) => appProc.once('exit', ok));
-  appProc.kill('SIGTERM'); await gone; appProc = null;
   await new Promise((ok) => { rates.close(ok); rates.closeAllConnections(); });
   pgctl('-m', 'fast', 'stop'); dbUp = false;
 });
@@ -94,6 +103,18 @@ test('inspect shows the values at a line of one request', () => {
   assert.equal(code, 0, JSON.stringify(out));
   assert.deepEqual(out.hits.map((h) => [h.request, h.value]), [[3, '5'], [3, null]]);
   assert.equal(out.hits[1].locals.line, 'NaN');
+});
+test('300 requests, 25 at a time, replay the same five times', () => {
+  for (let i = 0; i < 5; i++) {
+    const { code, out } = kk('replay', busy);
+    assert.equal(code, 0, JSON.stringify(out).slice(0, 2000));
+    assert.equal(out.compared, 300);
+  }
+});
+test('an outside call that is not supported is named', () => {
+  const { code, out } = kk('replay', old);
+  assert.equal(code, 2);
+  assert.deepEqual(out.unsupported, [{ name: 'http.request', request: 1 }]);
 });
 test('the token is not in the recording', () => {
   assert.ok(!fs.readFileSync(rec, 'utf8').includes('very-private-token'));

@@ -27,8 +27,9 @@ async function invoice(res) {
 }
 
 const server = http.createServer((req, res) => {
+  if (req.url === '/old-client') { http.get(process.env.RATES, (r) => { r.resume(); r.on('end', () => json(res, 200, {})); }); return; }
   const work = req.url === '/withdraw' ? withdraw(req, res) : invoice(res);
   work.catch((e) => json(res, 500, { error: e.message }));
 });
 server.listen(Number(process.env.PORT), '127.0.0.1', () => console.log('ready'));
-process.on('SIGTERM', () => server.close(() => pool.end().then(() => process.exit(0))));
+process.on('SIGINT', () => server.close(() => pool.end().then(() => process.exit(0))));

@@ -75,16 +75,16 @@ export class Replayer {
     const r = ctx().id, q = this.values.get(`${r}|${kind}`);
     if (q?.length) { const v = decode(q.shift()); if (q.length === 0) q.last = v; return v; }
     const clock = kind === 'now' || kind === 'perf' || kind === 'hrtime' || kind === 'hrbig';
-    if (r !== 0 && !clock) return this.fail({ reason: 'kaydedilmemiş rastgele değer istendi', request: r, actual: kind });
+    if (r !== 0 && !clock) return this.fail({ reason: 'asked for a random value that was not recorded', request: r, actual: kind });
     // Asking the clock once more is not a behaviour change; answer with a time that keeps moving forward.
-    this.warnings.add(`istek ${r}: ${kind} kayıttakinden fazla okundu`);
+    this.warnings.add(`request ${r}: ${kind} read more often than recorded`);
     if (!clock) return make();
     if (q) return q.last;
     return this.lastNow?.[kind] ?? make();
   }
   unsupported(name) {
     if (this.done) return;
-    this.fail({ reason: 'desteklenmeyen dış etki engellendi', request: ctx().id, actual: name });
+    this.fail({ reason: 'blocked an unsupported outside effect', request: ctx().id, actual: name });
   }
   effect(kind, data, live, deliver) {
     if (this.done) return;
@@ -94,7 +94,7 @@ export class Replayer {
     const hit = list.find((e) => e.i === i && same(e)) ?? list.find(same);
     if (!hit) {
       const expected = list.find((e) => !this.asked.has(e.id));
-      this.fail({ reason: expected ? 'farklı dış çağrı' : 'fazladan dış çağrı', request: r, kind, expected: expected?.d, actual: data });
+      this.fail({ reason: expected ? 'different outside call' : 'extra outside call', request: r, kind, expected: expected?.d, actual: data });
       return;
     }
     this.asked.add(hit.id);
@@ -104,7 +104,7 @@ export class Replayer {
 
   fail(d) {
     if (!this.done) this.finish({ status: 'diverged', divergence: d });
-    throw new Diverged(`karakutu: ${d.reason}`);
+    throw new Diverged(`reqtape: ${d.reason}`);
   }
   finish(result) {
     if (this.done) return;
@@ -133,17 +133,17 @@ export class Replayer {
     for (const e of this.events) {
       if (e.t === 'v' || e.t === 'unsupported') continue;
       if (e.t === 'call') {
-        await this.until(() => this.asked.has(e.id), () => ({ reason: 'beklenen dış çağrı yapılmadı', request: e.r, kind: e.k, expected: e.d }), patience());
+        await this.until(() => this.asked.has(e.id), () => ({ reason: 'expected outside call was not made', request: e.r, kind: e.k, expected: e.d }), patience());
       } else if (e.t === 'done') {
-        await this.until(() => this.waiting.has(e.id), () => ({ reason: 'beklenen dış çağrı yapılmadı', request: e.r, kind: e.k }), patience());
+        await this.until(() => this.waiting.has(e.id), () => ({ reason: 'expected outside call was not made', request: e.r, kind: e.k }), patience());
         const w = this.waiting.get(e.id); this.waiting.delete(e.id);
         w(e.o);
       } else if (e.t === 'timer') {
         const key = `${e.r}|${e.ms}|${e.i}`;
-        await this.until(() => this.timers.has(key), () => ({ reason: 'beklenen zamanlayıcı kurulmadı', request: e.r, kind: 'timer', expected: `${e.ms} ms` }), patience());
+        await this.until(() => this.timers.has(key), () => ({ reason: 'expected timer was not set', request: e.r, kind: 'timer', expected: `${e.ms} ms` }), patience());
         this.timers.get(key)();
       } else if (e.t === 'arrive') {
-        await this.until(() => this.servers[e.srv]?.ready, () => ({ reason: 'sunucu dinlemeye başlamadı', request: e.r }), patience());
+        await this.until(() => this.servers[e.srv]?.ready, () => ({ reason: 'the server did not start listening', request: e.r }), patience());
         started = true;
         this.inject(this.servers[e.srv].server, e);
       } else if (e.t === 'body') {
@@ -154,9 +154,9 @@ export class Replayer {
       } else if (e.t === 'abort') {
         this.requests.get(e.r)?.socket.destroy();
       } else if (e.t === 'res') {
-        await this.until(() => this.finished.has(e.r), () => ({ reason: 'yanıt tamamlanmadı', request: e.r }), patience());
+        await this.until(() => this.finished.has(e.r), () => ({ reason: 'the response did not finish', request: e.r }), patience());
       } else if (e.t === 'crash') {
-        await this.until(() => false, () => ({ reason: 'kayıttaki çökme tekrarlanmadı', expected: e.message }), patience());
+        await this.until(() => false, () => ({ reason: 'the recorded crash did not happen', expected: e.message }), patience());
       }
       await this.drain();
     }
