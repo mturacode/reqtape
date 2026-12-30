@@ -44,8 +44,9 @@ export function hookServer(engine) {
         if (name !== 'request' || res.__karakutu) return emit.apply(this, arguments);
         res.__karakutu = true;
         const id = ++requests;
+        // Learn the secrets first: raw headers are a flat list, so their names cannot mark the values.
+        engine.secrets.collect({ headers: req.headers });
         engine.event({ t: 'arrive', r: id, srv: index(this), method: req.method, url: req.url, raw: req.rawHeaders });
-        engine.secrets.hide({ headers: req.headers });
         const chunks = []; const push = req.push;
         req.push = function (c, enc) {
           if (c === null) engine.event({ t: 'body', r: id, b: encodeBody(Buffer.concat(chunks)) });
