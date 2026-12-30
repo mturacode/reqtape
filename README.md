@@ -18,7 +18,9 @@ You need Node 22.15 or newer. No database is needed for this example.
 git clone https://github.com/mturacode/reqtape && cd reqtape/examples/last-seat
 alias reqtape="node $PWD/../../bin/reqtape.js"
 
-reqtape record --out run.jsonl -- node server.js    # in a second terminal: node buy.js, then Ctrl-C here
+# run "node buy.js" in a second terminal, then press Ctrl-C here
+reqtape record --out run.jsonl -- node server.js
+
 reqtape replay run.jsonl
 reqtape inspect run.jsonl --at server.js:8 --expr seats
 reqtape replay run.jsonl --code fixed
@@ -29,7 +31,9 @@ reqtape replay run.jsonl --code fixed
 ```sh
 npm install --save-dev github:mturacode/reqtape
 
-npx reqtape record --out run.jsonl -- node server.js    # use the app until the bug happens, then Ctrl-C
+# use the app until the bug happens, then press Ctrl-C
+npx reqtape record --out run.jsonl -- node server.js
+
 npx reqtape replay run.jsonl
 ```
 
