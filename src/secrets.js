@@ -1,5 +1,5 @@
 const KEY = /passwo?r?d|passwd|secret|token|authorization|cookie|api[-_]?key/i;
-const HOLDER = /kk_secret_(\d+)_/g;
+const HOLDER = /reqtape_secret_(\d+)_/g;
 
 export class Secrets {
   constructor(values = []) {
@@ -10,7 +10,7 @@ export class Secrets {
   sort() { this.byLength = [...this.index.keys()].sort((a, b) => b.length - a.length); }
 
   add(value) {
-    if (typeof value !== 'string' || !value || /^kk_secret_\d+_$/.test(value)) return;
+    if (typeof value !== 'string' || !value || /^reqtape_secret_\d+_$/.test(value)) return;
     // Very short values would match ordinary text everywhere, so only their quoted JSON form is hidden.
     const forms = value.length >= 6
       ? [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]
@@ -47,12 +47,12 @@ export class Secrets {
   }
 
   maskText(s) {
-    for (const v of this.byLength) if (s.includes(v)) s = s.replaceAll(v, `kk_secret_${this.index.get(v)}_`);
+    for (const v of this.byLength) if (s.includes(v)) s = s.replaceAll(v, `reqtape_secret_${this.index.get(v)}_`);
     return s;
   }
   mask(v, underSecret = false) {
     if (typeof v === 'string') {
-      if (underSecret && v && v.length < 6) { this.add(v); return `kk_secret_${this.index.get(JSON.stringify(v))}_`; }
+      if (underSecret && v && v.length < 6) { this.add(v); return `reqtape_secret_${this.index.get(JSON.stringify(v))}_`; }
       return this.maskText(v);
     }
     return walk(v, (x, k) => this.mask(x, underSecret || (k !== undefined && KEY.test(k))));
@@ -61,7 +61,7 @@ export class Secrets {
 
   reveal(v) {
     if (typeof v !== 'string') return walk(v, (x) => this.reveal(x));
-    const whole = /^kk_secret_(\d+)_$/.exec(v);
+    const whole = /^reqtape_secret_(\d+)_$/.exec(v);
     if (whole && this.values[whole[1]] !== undefined) {
       const s = this.values[whole[1]];
       // A short secret is stored quoted; standing alone it was the bare value.

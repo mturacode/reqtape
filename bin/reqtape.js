@@ -41,6 +41,7 @@ async function main([cmd, ...argv]) {
   if (r.truncated) console.log('note: the recording ends in half a line (the process was killed)');
   if (r.unfinished.length) console.log(`note: requests unfinished in the recording were not compared: ${r.unfinished.join(', ')}`);
   if (!r.hasSecrets) console.log('note: no .secrets file, secrets were replayed as placeholders');
+  if (r.reordered) console.log(`note: ${r.reordered} answers were given in a different order than recorded; each call still got its own answer`);
   for (const w of r.warnings ?? []) console.log(`warning: ${w}`);
   if (r.status === 'unsupported') console.log(`CANNOT REPLAY: ${r.unsupported.map((u) => `${u.name} (request ${u.request})`).join(', ')}`);
   else if (r.exit === 2) {

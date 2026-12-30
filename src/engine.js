@@ -55,6 +55,9 @@ export class Recorder {
 
 export class Diverged extends Error {}
 
+// Files, compression and hashing run in Node's thread pool: the app is still working even if no code runs right now.
+const busy = () => process.getActiveResourcesInfo().some((x) => /^(FSReq|PBKDF2|SCRYPT|RANDOMBYTES|KEYPAIR|HASH|SIGN|CIPHER|GETADDRINFO)/i.test(x));
+
 export class Replayer {
   mode = 'replay';
   constructor(file, resultFile, opts) {
@@ -63,12 +66,12 @@ export class Replayer {
     this.resultFile = resultFile; this.opts = opts;
     this.values = new Map(); this.waiting = new Map(); this.timers = new Map(); this.calls = new Map();
     this.asked = new Set(); this.servers = []; this.requests = new Map(); this.responses = new Map(); this.warnings = new Set();
-    this.finished = new Set(); this.done = false;
+    this.finished = new Set(); this.done = false; this.outcomes = new Map(); this.reordered = 0;
     for (const e of this.events) {
       if (e.t === 'v') push(this.values, `${e.r}|${e.k}`, e.v);
       if (e.t === 'call') push(this.calls, `${e.r}|${e.k}`, e);
     }
-    this.end = new Set(this.events.filter((e) => e.t === 'done').map((e) => e.id));
+    for (const e of this.events) if (e.t === 'done') this.outcomes.set(e.id, e.o);
   }
   value(kind, make) {
     if (this.done) return make();
@@ -91,7 +94,8 @@ export class Replayer {
     const r = ctx().id, i = next(kind), fp = JSON.stringify(data);
     const list = this.calls.get(`${r}|${kind}`) ?? [];
     const same = (e) => !this.asked.has(e.id) && JSON.stringify(e.d) === fp;
-    const hit = list.find((e) => e.i === i && same(e)) ?? list.find(same);
+    // A pool opens connections for whichever request comes first, so another request may have opened this one.
+    const hit = list.find((e) => e.i === i && same(e)) ?? list.find(same) ?? (kind === 'pgconnect' ? this.events.find((e) => e.t === 'call' && e.k === kind && same(e)) : undefined);
     if (!hit) {
       const expected = list.find((e) => !this.asked.has(e.id));
       this.fail({ reason: expected ? 'different outside call' : 'extra outside call', request: r, kind, expected: expected?.d, actual: data });
@@ -110,21 +114,43 @@ export class Replayer {
     if (this.done) return;
     this.done = true;
     const secrets = this.rec.secrets;
-    const text = JSON.stringify(secrets.hide({ ...result, responses: [...this.responses.values()], warnings: [...this.warnings] }));
+    const text = JSON.stringify(secrets.hide({ ...result, responses: [...this.responses.values()], warnings: [...this.warnings], reordered: this.reordered }));
     fs.writeFileSync(this.resultFile, text, { mode: 0o600 });
     process.reallyExit(0); // app exit handlers must not run: they could undo or delay the verdict
   }
 
   async until(test, what, limit = 2000) {
+    let quiet = 0;
     for (let n = 0; ; n++) {
       if (this.done) return new Promise(() => {});
       if (test()) return;
+      if (n - quiet > 54 && !busy() && this.deliverEarly()) quiet = n;
       // Polls are counted instead of wall time, so a debugger pause cannot look like a hang.
-      if (n > limit) { try { this.fail(what()); } catch { /* finish() already exited */ } }
-      await new Promise((r) => (n < 50 ? native.setImmediate(r) : native.setTimeout(r, 5)));
+      if (n - quiet > limit) { try { this.fail(what()); } catch { /* finish() already exited */ } }
+      await new Promise((r) => (n - quiet < 50 ? native.setImmediate(r) : native.setTimeout(r, 5)));
     }
   }
-  async drain() { for (let i = 0; i < 3; i++) await new Promise((r) => native.setImmediate(r)); }
+  deliver(id) {
+    const w = this.waiting.get(id), o = this.outcomes.get(id);
+    if (!w || !o) return false;
+    this.waiting.delete(id); this.outcomes.delete(id);
+    w(o);
+    return true;
+  }
+  // The time a request spends inside the app is not recorded. When requests queue for something the app shares (a full
+  // connection pool), another one can get it first. Then the next call never comes until that one has its own answer.
+  deliverEarly() {
+    const id = [...this.waiting.keys()].filter((x) => this.outcomes.has(x)).sort((a, b) => a - b)[0];
+    if (id === undefined) return false;
+    this.reordered++;
+    return this.deliver(id);
+  }
+  async drain() {
+    for (let i = 0, end = 3; i < end; i++) {
+      await new Promise((r) => native.setImmediate(r));
+      if (busy() && end < 2000) end = i + 4;
+    }
+  }
 
   async run() {
     const starting = this.opts.startLimit;
@@ -135,13 +161,13 @@ export class Replayer {
       if (e.t === 'call') {
         await this.until(() => this.asked.has(e.id), () => ({ reason: 'expected outside call was not made', request: e.r, kind: e.k, expected: e.d }), patience());
       } else if (e.t === 'done') {
-        await this.until(() => this.waiting.has(e.id), () => ({ reason: 'expected outside call was not made', request: e.r, kind: e.k }), patience());
-        const w = this.waiting.get(e.id); this.waiting.delete(e.id);
-        w(e.o);
+        this.deliver(e.id); // already gone if it was delivered early
       } else if (e.t === 'timer') {
         const key = `${e.r}|${e.ms}|${e.i}`;
-        await this.until(() => this.timers.has(key), () => ({ reason: 'expected timer was not set', request: e.r, kind: 'timer', expected: `${e.ms} ms` }), patience());
-        this.timers.get(key)();
+        await this.until(() => this.timers.has(key) || this.finished.has(e.r), () => ({ reason: 'expected timer was not set', request: e.r, kind: 'timer', expected: `${e.ms} ms` }), patience());
+        // Changed code may answer without this timer. That is a result to compare, not a reason to stop.
+        if (this.timers.has(key)) this.timers.get(key)();
+        else this.warnings.add(`request ${e.r}: answered without its ${e.ms} ms timer`);
       } else if (e.t === 'arrive') {
         await this.until(() => this.servers[e.srv]?.ready, () => ({ reason: 'the server did not start listening', request: e.r }), patience());
         started = true;

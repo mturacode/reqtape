@@ -1,1 +1,16 @@
-{"name":"reqtape","version":"0.1.0","private":true,"type":"module","bin":{"reqtape":"bin/reqtape.js"},"engines":{"node":">=22.15"},"scripts":{"test":"node --test test/*.test.js"},"devDependencies":{"pg":"^8.23.1"}}
+{
+  "name": "reqtape",
+  "version": "0.1.0",
+  "description": "Record a running Node app, then replay the bug exactly, with the database and network off.",
+  "type": "module",
+  "bin": { "reqtape": "bin/reqtape.js" },
+  "files": ["bin", "src"],
+  "engines": { "node": ">=22.15" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "keywords": ["debugging", "replay", "record", "time-travel", "race-condition", "flaky", "postgres", "nodejs", "deterministic", "ai-agents"],
+  "repository": { "type": "git", "url": "git+https://github.com/mturacode/reqtape.git" },
+  "homepage": "https://github.com/mturacode/reqtape#readme",
+  "bugs": "https://github.com/mturacode/reqtape/issues",
+  "license": "MIT",
+  "devDependencies": { "pg": "^8.23.1" }
+}

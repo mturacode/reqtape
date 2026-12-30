@@ -59,8 +59,7 @@ export function hookPg(engine) {
         return through(this, 'pgend', {}, (back) => end.call(this, () => back()), cb && (() => cb()))?.then(() => {});
       };
       if (!live) {
-        const { effect } = engine; void effect;
-        P.cancel = () => {};
+        P.cancel = P.ref = P.unref = () => {}; // there is no real socket
         const end2 = P.end;
         P.end = function (cb) {
           const fin = () => { this._ended = true; this.emit('end'); };

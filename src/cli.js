@@ -62,7 +62,7 @@ function judge(rec, r) {
     const pick = (x) => ({ status: x.status, headers: x.headers, body: x.b });
     if (JSON.stringify(sorted(pick(w))) !== JSON.stringify(sorted(pick(g)))) differences.push({ request: w.r, old: pick(w), new: pick(g) });
   }
-  const out = { compared, differences, warnings: r.warnings, status: r.status, divergence: r.divergence, message: r.message };
+  const out = { compared, differences, warnings: r.warnings, reordered: r.reordered, status: r.status, divergence: r.divergence, message: r.message };
   if (r.status === 'diverged') return { ...out, exit: 2 };
   const same = r.status === 'finished' ? !crash && compared === wanted.length
     : r.status === 'crashed' ? crash && rec.secrets.hide(crash.message) === r.message

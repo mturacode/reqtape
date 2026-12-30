@@ -2,7 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { Duplex } from 'node:stream';
-import { als, native, encodeBody } from './engine.js';
+import { als, encodeBody } from './engine.js';
 
 export function hookServer(engine) {
   let requests = 0;
@@ -37,6 +37,12 @@ export function hookServer(engine) {
   }
 
   if (engine.mode === 'record') {
+    // Servers are numbered in the order they listen, the same way replay finds them.
+    const { listen } = net.Server.prototype;
+    net.Server.prototype.listen = function () {
+      if (this instanceof http.Server || this instanceof https.Server) index(this);
+      return listen.apply(this, arguments);
+    };
     for (const S of [http.Server, https.Server]) {
       const emit = S.prototype.emit;
       S.prototype.emit = function (name, req, res) {
@@ -62,7 +68,6 @@ export function hookServer(engine) {
   }
 
   engine.servers = [];
-  const listen = net.Server.prototype.listen;
   const fake = function (...args) {
     if (!(this instanceof http.Server) && !(this instanceof https.Server)) { engine.unsupported('net.listen'); return this; }
     const slot = { server: this, ready: false };
@@ -76,9 +81,7 @@ export function hookServer(engine) {
     slots.push(slot);
     return this;
   };
-  void listen;
   net.Server.prototype.listen = fake;
-  // The recording numbers servers by first request, replay by listen; one server is the common case.
   const slots = engine.servers;
 
   engine.inject = (server, e) => {
@@ -106,5 +109,4 @@ export function hookServer(engine) {
     socket.once('close', () => { if (!res.writableEnded) { req.aborted = true; req.emit('aborted'); req.destroy(); res.destroyed = true; res.emit('close'); } });
     als.run({ id: e.r, n: Object.create(null) }, () => server.emit('request', req, res));
   };
-  void native;
 }
